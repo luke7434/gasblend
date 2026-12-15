@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { @apply bg-slate-100 text-slate-900; }
+.input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40; }
+.btn-primary { @apply btn bg-teal-700 text-white hover:bg-teal-800; }
+.btn-dark { @apply btn bg-slate-900 text-white hover:bg-slate-800; }
+.btn-ghost { @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50; }
+.card { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
+.label { @apply grid gap-1.5 text-sm font-semibold text-slate-700; }
+
+/* Printing: only the receipt goes to the normal printer. */
+#receipt { display: none; }
+@media print {
+  @page { size: letter; margin: 0.5in; }
+  body { background: white; }
+  #app-shell { display: none !important; }
+  #receipt { display: block !important; }
+}
