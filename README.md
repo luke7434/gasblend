@@ -83,6 +83,12 @@ npm run dev       # http://localhost:5173
 npm run build     # static site in dist/
 ```
 
+This repo publishes itself to GitHub Pages on every push to `main`
+(`.github/workflows/pages.yml`), after the tests pass. The live fill station
+runs at **https://fill.ascentscuba.com** (a CNAME record at Wix pointing
+`fill` to `luke7434.github.io`, plus the custom domain set in
+**Settings → Pages**).
+
 `dist/` is a static site. Host it on any https static host (Netlify, Vercel,
 Cloudflare Pages, GitHub Pages), or run `npm run preview` on the fill station
 PC and use it at localhost.
