@@ -5,6 +5,7 @@ import { BUILT_IN_CYLINDERS, fromRow } from "./lib/cylinders.js";
 import FillDesk from "./components/FillDesk.jsx";
 import QuickSticker from "./components/QuickSticker.jsx";
 import History from "./components/History.jsx";
+import Customers from "./components/Customers.jsx";
 import Settings from "./components/Settings.jsx";
 import Receipt from "./components/Receipt.jsx";
 import { Segmented, Field, Notice } from "./components/ui.jsx";
@@ -12,6 +13,7 @@ import { Segmented, Field, Notice } from "./components/ui.jsx";
 const TABS = [
   { id: "fill", label: "Fill desk" },
   { id: "quick", label: "Quick sticker" },
+  { id: "customers", label: "Customers" },
   { id: "history", label: "History" },
   { id: "settings", label: "Settings" },
 ];
@@ -117,6 +119,7 @@ export default function App() {
         {loaded && <Segmented value={tab} onChange={setTab} options={TABS} />}
         {loaded && tab === "fill" && <FillDesk settings={settings} cylinders={cylinders} customers={customers} onCustomerSaved={customerSaved} onSaved={() => setRefreshKey((k) => k + 1)} onPrintReceipt={printReceipt} />}
         {loaded && tab === "quick" && <QuickSticker settings={settings} />}
+        {loaded && tab === "customers" && <Customers customers={customers} onCustomerSaved={customerSaved} onPrintReceipt={printReceipt} />}
         {loaded && tab === "history" && <History settings={settings} refreshKey={refreshKey} onPrintReceipt={printReceipt} />}
         {loaded && tab === "settings" && <Settings key={JSON.stringify(settings)} settings={settings} onChange={setSettings} onCylinderAdded={(row) => setCustomCylinders((c) => [...c, row])} />}
         <p className="text-xs text-slate-500">GasBlend is open-source software provided without warranty. Gauge targets are calculations; every cylinder must be analyzed before use.</p>

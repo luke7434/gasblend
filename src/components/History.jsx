@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { jsPDF } from "jspdf";
-import { listFills } from "../lib/db.js";
+import { listFills, listAllFills } from "../lib/db.js";
+import { downloadFillsXlsx } from "../lib/excel.js";
 import { money } from "../lib/pricing.js";
 import StickerPrinter from "./StickerPrinter.jsx";
 
@@ -24,30 +25,56 @@ function exportPdf(rows, title) {
   doc.save(`${title.replace(/[^a-z0-9]+/gi, "_")}.pdf`);
 }
 
+const fileSafe = (t) => t.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+
 export default function History({ settings, refreshKey, onPrintReceipt }) {
   const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const filters = { search, from, to };
 
   useEffect(() => {
     const t = setTimeout(() => {
-      listFills({ search }).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+      listFills(filters).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
     }, 250);
     return () => clearTimeout(t);
-  }, [search, refreshKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, from, to, refreshKey]);
 
   const names = [...new Set(rows.map((r) => r.customer_name))];
   const onePerson = search.trim() && names.length === 1 ? names[0] : null;
+  const title = [onePerson || (search.trim() ? `matching ${search.trim()}` : "All fills"), from && `from ${from}`, to && `to ${to}`].filter(Boolean).join(" ");
+
+  const excel = async () => {
+    setExporting(true);
+    try {
+      const all = await listAllFills(filters); // every match, not just what's on screen
+      await downloadFillsXlsx(all, `${fileSafe(`GasBlend ${title}`)}.xlsx`);
+    } catch (e) { setError(`Excel export failed: ${e.message}`); }
+    finally { setExporting(false); }
+  };
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">
       <section className="card grid content-start gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold">Fill history</h2>
-          <button type="button" className="btn-ghost" disabled={!rows.length} onClick={() => exportPdf(rows, onePerson ? `Fills - ${onePerson}` : "Fill history")}>Export PDF</button>
+          <div className="flex gap-2">
+            <button type="button" className="btn-primary" disabled={!rows.length || exporting} onClick={excel}>{exporting ? "Exporting…" : "Download Excel"}</button>
+            <button type="button" className="btn-ghost" disabled={!rows.length} onClick={() => exportPdf(rows, `Fills - ${title}`)}>PDF</button>
+          </div>
         </div>
-        <input className="input" placeholder="Search by name or tracking number" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+          <input className="input" placeholder="Search by name or tracking number" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label className="label">From<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="label">To<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
+        {(search || from || to) && <button type="button" className="w-fit text-sm font-semibold text-teal-700" onClick={() => { setSearch(""); setFrom(""); setTo(""); }}>Clear filters</button>}
+        <p className="text-sm text-slate-500">{rows.length} fill{rows.length === 1 ? "" : "s"} · {money(rows.reduce((s, r) => s + Number(r.total || 0), 0))}</p>
         {error && <p className="text-sm text-red-700">{error}</p>}
         <div className="grid gap-2">
           {rows.map((r) => (

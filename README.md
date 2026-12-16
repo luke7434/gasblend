@@ -18,9 +18,10 @@ over Bluetooth.
   with a warning above 40% intake oxygen.
 - **Bank and booster check**: enter supply bank pressures to see whether each
   step can be decanted or needs the booster, and roughly what's left in the bank.
-- **Real-gas correction** using the virial compressibility fit from the
-  Subsurface dive log project. Gauge targets account for helium's and oxygen's
-  non-ideal behaviour.
+- **Real-gas correction** fitted at 68 °F to the CoolProp reference equations
+  of state, including the helium–nitrogen and helium–oxygen mixing terms. Gauge
+  targets stay within about 10 psi of the reference for nitrox and trimix (the
+  tests check this). An "empty" cylinder is treated as holding 1 atm of air.
 - **Pricing**: helium and oxygen per cubic foot, flat air/fill fee per cylinder,
   optional minimum oxygen charge, doubles.
 - **Price-only modes** for fills priced by pressure used or volume used.
@@ -36,6 +37,11 @@ over Bluetooth.
   - label size, darkness, date format and colour are all in Settings. Colour
     can be black only, red when the mix is hypoxic, or always red. Red needs
     Niimbot two-colour (black/red) labels.
+- **Customers** tab: search customers, edit their details (phone, email,
+  cert agency and level, notes) and see every fill they've had. Customers are
+  also added automatically when a fill is saved.
+- **History** tab: filter by name or tracking number and by date range, then
+  download every matching fill as an **Excel (.xlsx)** file, or a PDF.
 - **Quick sticker** tab for a tank you've just analyzed yourself. Nothing is saved.
 - **Imperial or metric** units (psi/cu ft/ft or bar/L/m). Prices are stored per
   cubic foot and shown per cubic metre in metric.
@@ -123,4 +129,5 @@ PC and use it at localhost.
 - MIT licence, see `LICENSE`.
 - Niimbot printing uses [niimbluelib](https://github.com/MultiMote/niimbluelib)
   (MIT) by MultiMote. It is not affiliated with NIIMBOT.
-- Compressibility coefficients are from [Subsurface](https://github.com/subsurface/subsurface).
+- Compressibility coefficients were fitted to [CoolProp](http://www.coolprop.org/) (MIT).
+- Excel export uses [write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) (MIT).

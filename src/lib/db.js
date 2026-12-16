@@ -88,6 +88,19 @@ export async function saveCustomer(c) {
   return check(await supabase.from("customers").insert(changes).select().single());
 }
 
+export async function updateCustomer(id, changes) {
+  const clean = { ...changes, name: (changes.name || "").trim() };
+  if (!clean.name) throw new Error("A customer needs a name.");
+  if (!supabase) {
+    const all = local.get("customers", []);
+    const i = all.findIndex((x) => x.id === id);
+    all[i] = { ...all[i], ...clean };
+    local.set("customers", all);
+    return all[i];
+  }
+  return check(await supabase.from("customers").update(clean).eq("id", id).select().single());
+}
+
 // Custom cylinders --------------------------------------------------------------
 export async function listCylinderTypes() {
   if (!supabase) return local.get("cylinders", []);
@@ -104,17 +117,44 @@ export async function addCylinderType(row) {
 }
 
 // Fills -------------------------------------------------------------------------
-export async function listFills({ search = "", limit = 1000 } = {}) {
-  if (!supabase) {
-    const s = search.toLowerCase();
-    return local.get("fills", []).filter((f) => `${f.tracking_number} ${f.customer_name}`.toLowerCase().includes(s)).slice(0, limit);
-  }
-  let q = supabase.from("fills").select("*").order("created_at", { ascending: false }).limit(limit);
+// Filters: search (name or tracking #), customerId, from/to (YYYY-MM-DD, inclusive).
+function localFilter(rows, { search = "", customerId, from, to }) {
+  const q = search.trim().toLowerCase();
+  return rows.filter((f) =>
+    (!q || `${f.tracking_number} ${f.customer_name}`.toLowerCase().includes(q)) &&
+    (!customerId || f.customer_id === customerId) &&
+    (!from || f.fill_date >= from) &&
+    (!to || f.fill_date <= to));
+}
+
+function cloudQuery({ search = "", customerId, from, to }) {
+  let q = supabase.from("fills").select("*").order("fill_date", { ascending: false }).order("created_at", { ascending: false });
   if (search.trim()) {
-    const s = search.trim().replace(/[%,()]/g, "");
+    const s = search.trim().replace(/[%,()\\]/g, "");
     q = q.or(`customer_name.ilike.%${s}%,tracking_number.ilike.%${s}%`);
   }
-  return check(await q);
+  if (customerId) q = q.eq("customer_id", customerId);
+  if (from) q = q.gte("fill_date", from);
+  if (to) q = q.lte("fill_date", to);
+  return q;
+}
+
+export async function listFills(filters = {}) {
+  const limit = filters.limit ?? 1000;
+  if (!supabase) return localFilter(local.get("fills", []), filters).slice(0, limit);
+  return check(await cloudQuery(filters).limit(limit));
+}
+
+// Every matching fill, fetched in pages, for the Excel export.
+export async function listAllFills(filters = {}) {
+  if (!supabase) return localFilter(local.get("fills", []), filters);
+  const page = 1000;
+  const all = [];
+  for (let start = 0; ; start += page) {
+    const rows = check(await cloudQuery(filters).range(start, start + page - 1));
+    all.push(...rows);
+    if (rows.length < page) return all;
+  }
 }
 
 export async function insertFill(fill) {
