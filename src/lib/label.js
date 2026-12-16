@@ -20,7 +20,32 @@ export const DEFAULT_LABEL = {
   hypoxicThresholdPct: 18,
   dateFormat: "MM/DD/YY",
   density: 3,
+  twoColorLabels: false, // true only when Niimbot black/red labels are loaded
 };
+
+// Settings come from text boxes. Turn them into safe numbers so a blank or
+// half-typed box can never produce an empty or broken sticker.
+const clampNum = (v, min, max, d) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : d;
+};
+export function normalizeLabel(cfg = {}) {
+  const d = DEFAULT_LABEL;
+  return {
+    ...d,
+    ...cfg,
+    widthMm: clampNum(cfg.widthMm, 15, 100, d.widthMm),
+    heightMm: clampNum(cfg.heightMm, 10, 200, d.heightMm),
+    dpi: clampNum(cfg.dpi, 100, 600, d.dpi),
+    ppo2: clampNum(cfg.ppo2, 1, 1.8, d.ppo2),
+    hypoxicThresholdPct: clampNum(cfg.hypoxicThresholdPct, 5, 21, d.hypoxicThresholdPct),
+    density: Math.round(clampNum(cfg.density, 1, 5, d.density)),
+    water: cfg.water === "fresh" ? "fresh" : "salt",
+    colorMode: ["black", "red", "hypoxicRed"].includes(cfg.colorMode) ? cfg.colorMode : "black",
+    redApplies: cfg.redApplies === "all" ? "all" : "mix",
+    twoColorLabels: cfg.twoColorLabels === true,
+  };
+}
 
 export function labelReady({ o2, he }) {
   const o = Number(o2), h = Number(he);
@@ -32,7 +57,8 @@ export function labelReady({ o2, he }) {
 }
 
 export function formatDate(date, fmt = "MM/DD/YY") {
-  const d = date instanceof Date ? date : new Date(`${date}T12:00:00`);
+  let d = date instanceof Date ? date : new Date(`${date}T12:00:00`);
+  if (Number.isNaN(d.getTime())) d = new Date(); // blank or bad date: use today
   const p = (n) => String(n).padStart(2, "0");
   const map = { YYYY: d.getFullYear(), YY: p(d.getFullYear() % 100), MM: p(d.getMonth() + 1), DD: p(d.getDate()) };
   return fmt.replace(/YYYY|YY|MM|DD/g, (k) => map[k]);
@@ -40,7 +66,8 @@ export function formatDate(date, fmt = "MM/DD/YY") {
 
 const trim = (n) => String(Math.round(Number(n) * 10) / 10);
 
-export function labelContent({ o2, he, date }, cfg, units = "imperial") {
+export function labelContent({ o2, he, date }, rawCfg, units = "imperial") {
+  const cfg = normalizeLabel(rawCfg);
   const depth = mod(Number(o2) / 100, cfg.ppo2, { units, water: cfg.water });
   const hypoxic = isHypoxic(o2, cfg.hypoxicThresholdPct);
   const red = cfg.colorMode === "red" || (cfg.colorMode === "hypoxicRed" && hypoxic);
@@ -87,7 +114,8 @@ function vertical(ctx, lines, cx, cy, stripW, stripH, angle) {
 }
 
 /** Draw the sticker onto a canvas sized for the printer. Returns the content shown. */
-export function drawLabel(canvas, data, cfg = DEFAULT_LABEL, units = "imperial") {
+export function drawLabel(canvas, data, rawCfg = DEFAULT_LABEL, units = "imperial") {
+  const cfg = normalizeLabel(rawCfg);
   const pxPerMm = cfg.dpi / 25.4;
   // Never send more columns than the print head has; the B1 Pro head is a
   // little narrower than a 50 mm label.
@@ -137,7 +165,9 @@ export function drawLabel(canvas, data, cfg = DEFAULT_LABEL, units = "imperial")
   ctx.fillText(caption, cx0 + cw / 2, margin + innerH * 0.84);
 
   snapColors(ctx, W, H, c.usesRed);
-  return c;
+  // Red only prints as red on two-colour labels. On normal labels the printer
+  // is sent single colour, which prints red parts in black, so nothing is lost.
+  return { ...c, printRed: c.usesRed && cfg.twoColorLabels };
 }
 
 // Thermal printers have no grey: force every pixel to white, black or pure red

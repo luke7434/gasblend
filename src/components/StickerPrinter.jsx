@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { drawLabel, labelReady } from "../lib/label.js";
+import { drawLabel, labelReady, normalizeLabel } from "../lib/label.js";
 import { bluetoothAvailable, connectPrinter, printCanvas, printerInfo } from "../lib/niimbot.js";
 import { Notice } from "./ui.jsx";
 
@@ -34,9 +34,17 @@ export default function StickerPrinter({ o2, he, date, settings }) {
     if (notReady) return;
     setBusy(true); setStatus("Printing…");
     try {
-      await printCanvas(canvasRef.current, { copies: Number(copies) || 1, density: Number(cfg.density) || 3, red: !!content?.usesRed });
-      setStatus(`Printed ${copies} sticker${copies > 1 ? "s" : ""}.`);
-    } catch (e) { setStatus(`Print failed: ${e.message}`); }
+      // Connect first (if needed), then redraw at the printer's real resolution
+      // and print-head width, so what prints matches this printer exactly.
+      const info = await connectPrinter();
+      setPrinter(info);
+      const live = drawLabel(canvasRef.current, { o2, he, date }, { ...cfg, dpi: info.dpi, printheadPx: info.printheadPx }, settings.units);
+      await printCanvas(canvasRef.current, { copies: Math.min(20, Math.max(1, Math.round(Number(copies)) || 1)), density: normalizeLabel(cfg).density, red: live.printRed });
+      setStatus(`Printed ${copies} sticker${Number(copies) > 1 ? "s" : ""}.`);
+    } catch (e) {
+      setPrinter(printerInfo());
+      setStatus(`Print failed: ${e.message}. Check the printer is on and labels are loaded, then try again.`);
+    }
     finally { setBusy(false); }
   };
 
@@ -46,7 +54,9 @@ export default function StickerPrinter({ o2, he, date, settings }) {
         <canvas ref={canvasRef} className={notReady ? "hidden" : "h-auto w-full max-w-xs rounded border border-slate-300 bg-white shadow-sm"} />
         {notReady && <p className="text-center text-sm font-semibold text-slate-500">{notReady}</p>}
       </div>
-      {content?.usesRed && <Notice tone="red">This sticker prints in red{content.hypoxic ? " because the mix is hypoxic" : ""}. Red needs Niimbot two-colour (black/red) labels loaded.</Notice>}
+      {content?.usesRed && (content.printRed
+        ? <Notice tone="red">Prints in red{content.hypoxic ? " because the mix is hypoxic" : ""}. Two-colour (black/red) labels must be loaded.</Notice>
+        : <Notice>Shown in red, but it will print black because two-colour labels aren't turned on in Settings.</Notice>)}
       <div className="flex flex-wrap items-end gap-2">
         <label className="label w-24">Copies<input className="input" type="number" min="1" max="20" value={copies} onChange={(e) => setCopies(e.target.value)} /></label>
         {!printer && <button className="btn-ghost" type="button" onClick={connect} disabled={busy || !bluetoothAvailable()}>Connect printer</button>}

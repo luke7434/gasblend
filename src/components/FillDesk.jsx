@@ -79,6 +79,7 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
       if (printReceipt) onPrintReceipt(saved);
       setForm((f) => ({ ...EMPTY_FORM, mode: f.mode, cylinderIndex: f.cylinderIndex, doubles: f.doubles }));
       setAnalysis((a) => ({ o2: "", he: "", by: a.by }));
+      setFillDate(today());
       setCust({ name: "", phone: "" });
     } catch (e) {
       setMessage({ tone: "red", text: `Not saved: ${e.message}` });
@@ -144,6 +145,9 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
         </div>
       </section>
 
+      {!(Number(settings.prices.heliumPerCf) > 0 && Number(settings.prices.oxygenPerCf) > 0) && (
+        <Notice tone="red">Helium or oxygen price is $0. Set your prices in Settings before charging for fills.</Notice>
+      )}
       {blendMode && result.error && <Notice>{result.error}</Notice>}
       {result.warning && <Notice tone="red">{result.warning}</Notice>}
 

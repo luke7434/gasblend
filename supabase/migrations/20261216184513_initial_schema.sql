@@ -36,10 +36,20 @@ create table if not exists public.cylinder_types (
 --   select setval('public.fill_tracking_seq', 250);
 create sequence if not exists public.fill_tracking_seq start 100;
 
+-- TF-00100 ... TF-99999, then TF-100000 and up (never truncated, never reused).
+create or replace function public.next_tracking_number()
+returns text
+language sql
+volatile
+set search_path = ''
+as $$
+  select 'TF-' || case when length(n::text) < 5 then lpad(n::text, 5, '0') else n::text end
+  from (select nextval('public.fill_tracking_seq') as n) s;
+$$;
+
 create table if not exists public.fills (
   id uuid primary key default gen_random_uuid(),
-  tracking_number text not null unique
-    default ('TF-' || lpad(nextval('public.fill_tracking_seq')::text, 5, '0')),
+  tracking_number text not null unique default public.next_tracking_number(),
   customer_id uuid references public.customers (id),
   customer_name text not null,
   phone text,
@@ -55,9 +65,11 @@ create table if not exists public.fills (
   helium_cf numeric not null default 0,
   oxygen_cf numeric not null default 0,
   air_cf numeric not null default 0,
-  analyzed_o2 numeric check (analyzed_o2 is null or (analyzed_o2 > 0 and analyzed_o2 <= 100)),
-  analyzed_he numeric check (analyzed_he is null or (analyzed_he >= 0 and analyzed_he < 100)),
-  analyzed_by text,
+  -- A fill can't be saved without its final analysis.
+  analyzed_o2 numeric not null check (analyzed_o2 > 0 and analyzed_o2 <= 100),
+  analyzed_he numeric not null check (analyzed_he >= 0 and analyzed_he < 100),
+  analyzed_by text not null check (length(trim(analyzed_by)) > 0),
+  check (analyzed_o2 + analyzed_he <= 100),
   units text not null default 'imperial',
   prices jsonb not null default '{}',
   line_items jsonb not null default '[]',
@@ -98,3 +110,5 @@ create policy "signed in read settings" on public.settings for select to authent
 create policy "signed in update settings" on public.settings for update to authenticated using (true) with check (true);
 
 grant usage, select on sequence public.fill_tracking_seq to authenticated;
+revoke execute on function public.next_tracking_number() from public, anon;
+grant execute on function public.next_tracking_number() to authenticated;

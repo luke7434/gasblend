@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { isCloud, getSession, onAuthChange, signIn, signOut, loadSettings, listCustomers, listCylinderTypes, DEFAULT_SETTINGS } from "./lib/db.js";
+import { isCloud, configMissing, getSession, onAuthChange, signIn, signOut, loadSettings, listCustomers, listCylinderTypes, DEFAULT_SETTINGS } from "./lib/db.js";
 import { BUILT_IN_CYLINDERS, fromRow } from "./lib/cylinders.js";
 import FillDesk from "./components/FillDesk.jsx";
 import QuickSticker from "./components/QuickSticker.jsx";
@@ -46,6 +46,8 @@ export default function App() {
   const [receiptFill, setReceiptFill] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loadError, setLoadError] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loadTry, setLoadTry] = useState(0);
 
   useEffect(() => {
     getSession().then(setSession);
@@ -55,9 +57,21 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
+    setLoadError(null);
     Promise.all([loadSettings(), listCustomers(), listCylinderTypes()])
-      .then(([s, c, cy]) => { setSettings(s); setCustomers(c); setCustomCylinders(cy); })
+      .then(([s, c, cy]) => { setSettings(s); setCustomers(c); setCustomCylinders(cy); setLoaded(true); })
       .catch((e) => setLoadError(e.message));
+  }, [session, loadTry]);
+
+  // Another device may have changed prices: refresh settings when this window
+  // comes back into view, so a fill is never priced from stale numbers.
+  useEffect(() => {
+    if (!session) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadSettings().then(setSettings).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [session]);
 
   // Print the receipt once it has rendered into the print-only area.
@@ -69,6 +83,13 @@ export default function App() {
 
   const cylinders = useMemo(() => [...BUILT_IN_CYLINDERS, ...customCylinders.map(fromRow)], [customCylinders]);
 
+  if (configMissing) {
+    return (
+      <main className="grid min-h-screen place-items-center p-4">
+        <div className="card max-w-md"><Notice tone="red">This copy of GasBlend isn't connected to a database. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY when building it (see the README).</Notice></div>
+      </main>
+    );
+  }
   if (session === undefined) return null;
   if (!session) return <Login />;
 
@@ -86,12 +107,18 @@ export default function App() {
           {isCloud && <button type="button" className="btn-ghost" onClick={signOut}>Sign out</button>}
         </header>
         {!isCloud && <Notice>Local mode: no Supabase connection is set up, so fills are only kept in this browser. See the README to connect your database.</Notice>}
-        {loadError && <Notice tone="red">Could not load data: {loadError}</Notice>}
-        <Segmented value={tab} onChange={setTab} options={TABS} />
-        {tab === "fill" && <FillDesk settings={settings} cylinders={cylinders} customers={customers} onCustomerSaved={customerSaved} onSaved={() => setRefreshKey((k) => k + 1)} onPrintReceipt={printReceipt} />}
-        {tab === "quick" && <QuickSticker settings={settings} />}
-        {tab === "history" && <History settings={settings} refreshKey={refreshKey} onPrintReceipt={printReceipt} />}
-        {tab === "settings" && <Settings key={JSON.stringify(settings)} settings={settings} onChange={setSettings} onCylinderAdded={(row) => setCustomCylinders((c) => [...c, row])} />}
+        {loadError && (
+          <Notice tone="red">
+            Could not load your prices and settings: {loadError}. Nothing can be saved until this works.{" "}
+            <button type="button" className="underline" onClick={() => setLoadTry((n) => n + 1)}>Try again</button>
+          </Notice>
+        )}
+        {!loaded && !loadError && <p className="text-sm text-slate-500">Loading…</p>}
+        {loaded && <Segmented value={tab} onChange={setTab} options={TABS} />}
+        {loaded && tab === "fill" && <FillDesk settings={settings} cylinders={cylinders} customers={customers} onCustomerSaved={customerSaved} onSaved={() => setRefreshKey((k) => k + 1)} onPrintReceipt={printReceipt} />}
+        {loaded && tab === "quick" && <QuickSticker settings={settings} />}
+        {loaded && tab === "history" && <History settings={settings} refreshKey={refreshKey} onPrintReceipt={printReceipt} />}
+        {loaded && tab === "settings" && <Settings key={JSON.stringify(settings)} settings={settings} onChange={setSettings} onCylinderAdded={(row) => setCustomCylinders((c) => [...c, row])} />}
         <p className="text-xs text-slate-500">GasBlend is open-source software provided without warranty. Gauge targets are calculations; every cylinder must be analyzed before use.</p>
       </div>
       {createPortal(<div id="receipt"><Receipt fill={receiptFill} settings={settings} /></div>, document.body)}

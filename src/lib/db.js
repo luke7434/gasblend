@@ -9,6 +9,10 @@ const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const supabase = url && key ? createClient(url, key) : null;
 export const isCloud = !!supabase;
+// A real (production) build must never fall back to browser-only storage by
+// accident: fills would silently stay on one computer. Local mode is only for
+// development, or when VITE_LOCAL_MODE=true is set on purpose.
+export const configMissing = !supabase && import.meta.env.PROD && import.meta.env.VITE_LOCAL_MODE !== "true";
 
 export const DEFAULT_SETTINGS = {
   shopName: "",
@@ -68,14 +72,20 @@ export async function saveCustomer(c) {
   if (!supabase) {
     const all = local.get("customers", []);
     const i = all.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
-    const row = { ...(i >= 0 ? all[i] : { id: crypto.randomUUID(), created_at: new Date().toISOString() }), ...c, name };
+    const keep = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== null && v !== undefined && v !== ""));
+    const row = { ...(i >= 0 ? all[i] : { id: crypto.randomUUID(), created_at: new Date().toISOString() }), ...keep, name };
     if (i >= 0) all[i] = row; else all.push(row);
     local.set("customers", all.sort((a, b) => a.name.localeCompare(b.name)));
     return row;
   }
-  const existing = check(await supabase.from("customers").select("*").ilike("name", name).maybeSingle());
-  if (existing) return check(await supabase.from("customers").update({ ...c, name }).eq("id", existing.id).select().single());
-  return check(await supabase.from("customers").insert({ ...c, name }).select().single());
+  // Exact, case-insensitive match: escape the LIKE wildcards % _ and \
+  const pattern = name.replace(/[\\%_]/g, (m) => `\\${m}`);
+  const rows = check(await supabase.from("customers").select("*").ilike("name", pattern).limit(1));
+  const existing = rows[0];
+  // Never wipe a saved phone number just because the box was left blank.
+  const changes = Object.fromEntries(Object.entries({ ...c, name }).filter(([, v]) => v !== null && v !== undefined && v !== ""));
+  if (existing) return check(await supabase.from("customers").update(changes).eq("id", existing.id).select().single());
+  return check(await supabase.from("customers").insert(changes).select().single());
 }
 
 // Custom cylinders --------------------------------------------------------------
@@ -94,7 +104,7 @@ export async function addCylinderType(row) {
 }
 
 // Fills -------------------------------------------------------------------------
-export async function listFills({ search = "", limit = 200 } = {}) {
+export async function listFills({ search = "", limit = 1000 } = {}) {
   if (!supabase) {
     const s = search.toLowerCase();
     return local.get("fills", []).filter((f) => `${f.tracking_number} ${f.customer_name}`.toLowerCase().includes(s)).slice(0, limit);

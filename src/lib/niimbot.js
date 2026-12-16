@@ -19,7 +19,12 @@ export async function connectPrinter() {
   if (!bluetoothAvailable()) throw new Error("This browser cannot use Bluetooth. Use Chrome or Edge on Windows or Android.");
   if (client?.isConnected()) return printerInfo();
   client = new NiimbotBluetoothClient();
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (e) {
+    client = null;
+    throw e;
+  }
   return printerInfo();
 }
 
@@ -52,6 +57,7 @@ export async function printCanvas(canvas, { copies = 1, density = 3, red = false
     await task.printPage(encoded, copies);
     await task.waitForFinished();
   } finally {
-    await task.printEnd();
+    // Never let a cleanup error hide the real print error.
+    try { await task.printEnd(); } catch { /* ignore */ }
   }
 }

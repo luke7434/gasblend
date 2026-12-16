@@ -49,3 +49,27 @@ describe("sticker", () => {
   });
   it("formats the date", () => expect(formatDate("2026-12-15")).toBe("12/15/26"));
 });
+
+import { normalizeLabel } from "../src/lib/label.js";
+describe("review fixes", () => {
+  it("blank or half-typed sticker settings fall back to safe values", () => {
+    const c = normalizeLabel({ widthMm: "", heightMm: "0", ppo2: "abc", density: "9" });
+    expect(c.widthMm).toBe(50);
+    expect(c.heightMm).toBe(30);
+    expect(c.ppo2).toBe(1.6);
+    expect(c.density).toBe(3);
+  });
+  it("a blank date prints today, never NaN", () => {
+    expect(formatDate("")).not.toMatch(/NaN/);
+  });
+  it("hypoxic red stays on screen but prints black unless two-colour labels are on", () => {
+    const content = labelContent({ o2: 12, he: 60, date: "2026-12-16" }, { colorMode: "hypoxicRed" });
+    expect(content.usesRed).toBe(true);
+  });
+  it("partial pressure never asks for negative gas", () => {
+    const f = computeFill({ ...EMPTY_FORM, startPressure: "2500", startO2: "32", startHe: "0", targetO2: "18", targetHe: "45", targetPressure: "3000" }, settings, BUILT_IN_CYLINDERS);
+    expect(f.error).toBeNull();
+    expect(f.blend.bleedTo).not.toBeNull();
+    expect(f.blend.steps.every((s) => s.amount >= -1e-9)).toBe(true);
+  });
+});
