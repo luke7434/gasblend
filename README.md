@@ -50,20 +50,28 @@ over Bluetooth.
 
 ## Set up Supabase
 
+The database setup lives in `supabase/migrations/` and the auth settings
+(public sign-ups off) in `supabase/config.jsonc`.
+
 1. Create a project at supabase.com.
-2. Open **SQL Editor → New query**, paste the contents of
-   `supabase/schema.sql`, and run it.
-3. Go to **Authentication → Sign In / Providers** and turn off "Allow new users
-   to sign up". Then use **Authentication → Users → Add user** to create a
-   login for each person who uses the fill station.
+2. Apply the schema, either:
+   - with the CLI: `npx supabase login`, then
+     `npx supabase link --project-ref <your-ref>`,
+     `npx supabase db push --dry-run` to preview, `npx supabase db push`, and
+     `npx supabase config push`; or
+   - by pasting `supabase/migrations/*_initial_schema.sql` into
+     **SQL Editor → New query** and running it, then turning off "Allow new
+     users to sign up" under **Authentication → Sign In / Providers**.
+3. Use **Authentication → Users → Add user** to create a login for each person
+   who uses the fill station.
 4. To carry on numbering from an older system, run for example
    `select setval('public.fill_tracking_seq', 250);` and the next fill will be TF-00251.
 5. Copy `.env.example` to `.env.local` and fill in the project URL and the
-   anon (public) key from **Project Settings → API**. The anon key is meant to
-   be public; row level security keeps the data private to signed-in users.
-   Never put the service_role key in this app.
+   publishable key from **Project Settings → API Keys**. Both are meant to be
+   public; row level security keeps the data private to signed-in users.
+   Never put a secret key in this app.
 
-Without `.env.local` the app runs in **local mode**: everything is kept in that
+Without these values the app runs in **local mode**: everything is kept in that
 browser only. That's handy for trying it out, but not for real fills.
 
 ## Run and build

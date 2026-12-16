@@ -1,4 +1,4 @@
-// Data layer. Uses Supabase when VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+// Data layer. Uses Supabase when VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
 // are set; otherwise falls back to this browser's local storage so the app can
 // be tried without a database (clearly marked as "local only" in the UI).
 
@@ -6,7 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import { DEFAULT_LABEL } from "./label.js";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const supabase = url && key ? createClient(url, key) : null;
 export const isCloud = !!supabase;
 

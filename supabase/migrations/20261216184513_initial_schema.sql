@@ -1,5 +1,5 @@
 -- GasBlend database schema for Supabase (PostgreSQL).
--- Run this once in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
+-- Applied with: npx supabase db push (or pasted into the SQL Editor).
 --
 -- Security model: only signed-in users can read or write. Fill records can be
 -- added and read but never edited or deleted from the app, so the fill log is
