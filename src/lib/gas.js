@@ -1,19 +1,30 @@
-// Gas blending engine. All pressures in bar (gauge pressure treated as the
-// pressure in the cylinder), volumes in litres. Fractions are 0..1.
+// Gas blending engine. Pressures are GAUGE pressure in bar (what the fill
+// gauge reads), volumes in litres, fractions 0..1.
 //
-// Real-gas behaviour uses the virial compressibility fit published in the
-// Subsurface dive log project (gas-model.c): Z(mix, P) = 1 + sum of each
-// gas fraction times a cubic in P (bar). Gas amounts are tracked as
-// "ideal bar" (P / Z) per litre of water volume, which is proportional to
-// moles, so adding and removing gas is exact bookkeeping.
+// Real-gas behaviour: compressibility Z(mix, P) is a cubic in ABSOLUTE
+// pressure (bar) for each gas, plus interaction terms for each pair of gases,
+// fitted at 20 °C (68 °F) to the CoolProp reference equations of state
+// (helium–nitrogen uses fitted GERG-2008 mixing parameters). Over 1–320 bar
+// the fit stays within 0.25% of the reference for air, nitrox and trimix.
+// A simple average of the pure gases (no interaction terms) overstates the
+// helium needed for trimix by about 4–5%, which is why the pair terms matter.
+//
+// Gas amounts are tracked as "ideal bar" (absolute P / Z) per litre of water
+// volume, which is proportional to moles, so adding, mixing and bleeding are
+// exact bookkeeping. An "empty" cylinder at 0 gauge still holds 1 atm of air.
 
 import { ATM_BAR, L_PER_CF } from "./units.js";
 
 const COEF = {
-  o2: [-7.18092073703e-4, 2.81852572808e-6, -1.50290620492e-9],
-  n2: [-2.19260353292e-4, 2.92844845532e-6, -2.07613482075e-9],
-  he: [4.87320026468e-4, -8.83632921053e-8, 5.33304543646e-11],
+  o2: [-0.0007561529227102036, 2.1836160934391573e-06, 3.950046956843715e-10],
+  n2: [-0.00028173365604483304, 3.1182251737745763e-06, -2.07295457751245e-09],
+  he: [0.0004868741622545164, -5.959092159673754e-08, 2.230512902568972e-11],
 };
+const CROSS = [
+  ["he", "n2", [0.0015628747153899555, -3.564680488012171e-06, 2.394068609684836e-09]],
+  ["he", "o2", [0.0022142505945852613, -1.6961275382418752e-06, -2.3010186841248485e-09]],
+  ["n2", "o2", [-4.828098615832204e-05, 3.8799909113323576e-07, -6.069101360829546e-10]],
+];
 
 export const AIR = { o2: 0.209, he: 0, n2: 0.791 };
 export const O2 = { o2: 1, he: 0, n2: 0 };
@@ -25,26 +36,32 @@ export const mix = (o2Pct, hePct = 0) => {
   return { o2, he, n2: 1 - o2 - he };
 };
 
-const virial = (c, p) => c[0] * p + c[1] * p * p + c[2] * p * p * p;
+const cubic = (c, p) => c[0] * p + c[1] * p * p + c[2] * p * p * p;
 
-export function zFactor(m, bar) {
-  if (bar <= 0) return 1;
-  return 1 + m.o2 * virial(COEF.o2, bar) + m.he * virial(COEF.he, bar) + m.n2 * virial(COEF.n2, bar);
+/** Compressibility at an ABSOLUTE pressure in bar. */
+export function zFactor(m, absBar) {
+  if (absBar <= 0) return 1;
+  let z = 1 + m.o2 * cubic(COEF.o2, absBar) + m.he * cubic(COEF.he, absBar) + m.n2 * cubic(COEF.n2, absBar);
+  for (const [a, b, c] of CROSS) z += m[a] * m[b] * cubic(c, absBar);
+  return z;
 }
 
-// Amount of gas (ideal bar) in a cylinder at a gauge pressure.
-export const amountAt = (m, bar) => (bar <= 0 ? 0 : bar / zFactor(m, bar));
+// Amount of gas (ideal bar) in a cylinder at a GAUGE pressure.
+export const amountAt = (m, gaugeBar) => {
+  const abs = Math.max(0, gaugeBar) + ATM_BAR;
+  return abs / zFactor(m, abs);
+};
 
-// Gauge pressure for an amount of gas (inverse of amountAt).
+// GAUGE pressure for an amount of gas (inverse of amountAt).
 export function pressureFor(m, amount) {
-  if (amount <= 0) return 0;
+  if (amount <= 0) return -ATM_BAR;
   let p = amount;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     const next = amount * zFactor(m, p);
-    if (Math.abs(next - p) < 1e-9) return next;
+    if (Math.abs(next - p) < 1e-10) { p = next; break; }
     p = next;
   }
-  return p;
+  return p - ATM_BAR;
 }
 
 // Species amounts helpers ------------------------------------------------
@@ -61,7 +78,9 @@ const EPS = 1e-9;
 // Cylinder water volume (L) from a nominal rating, so that a full cylinder
 // of air at the rated pressure holds exactly the nominal amount.
 export function waterVolumeFromNominal(nominalFreeL, ratedBar) {
-  return (nominalFreeL * zFactor(AIR, ratedBar) * ATM_BAR) / ratedBar;
+  // full of air at its rated (gauge) pressure holds the nominal free gas,
+  // not counting the 1 atm that stays in the cylinder when it is "empty"
+  return (nominalFreeL * ATM_BAR) / (amountAt(AIR, ratedBar) - amountAt(AIR, 0));
 }
 
 // Free gas litres at 1 atm for an amount (ideal bar) in a water volume.
@@ -104,7 +123,11 @@ export function partialPressureBlend({ start, startBar = 0, target, targetBar, w
   if (startBar > 0 && validateMix(start)) return { invalid: true, error: "Check the starting mix." };
   const qt = amountAt(target, targetBar);
   const want = parts(target, qt);
-  const s0 = startBar > 0 ? parts(start, amountAt(start, startBar)) : { o2: 0, he: 0, n2: 0 };
+  // An "empty" cylinder (0 gauge) still holds 1 atm of air.
+  const startMix = startBar > 0 ? start : AIR;
+  const s0 = parts(startMix, amountAt(startMix, Math.max(0, startBar)));
+  // Bleeding can only go down to 0 gauge, which keeps 1 atm of the old gas.
+  const floorK = amountAt(startMix, 0) / total(s0);
 
   // Need (with kept fraction k): he: want.he - k*s.he >= 0,
   // n2 (all from air): want.n2 - k*s.n2 >= 0,
@@ -117,8 +140,9 @@ export function partialPressureBlend({ start, startBar = 0, target, targetBar, w
   ]);
   if (k < 0) return { invalid: true, error: "This mix cannot be made with helium, oxygen and air. The oxygen is too low for the helium content." };
 
-  const keep = scale(s0, k);
-  const bleedTo = k < 1 - 1e-6 && startBar > 0 ? pressureFor(start, total(keep)) : null;
+  const keepK = Math.max(k, floorK);
+  const keep = scale(s0, keepK);
+  const bleedTo = k < 1 - 1e-6 && startBar > 0 ? Math.max(0, pressureFor(startMix, total(keep))) : null;
   const airQ = (want.n2 - keep.n2) / AIR.n2;
   const heQ = want.he - keep.he;
   const o2Q = want.o2 - keep.o2 - AIR.o2 * airQ;
@@ -140,9 +164,9 @@ export function partialPressureBlend({ start, startBar = 0, target, targetBar, w
     startBar,
     bleedTo,
     steps,
-    heliumL: freeLitres(heQ, waterL),
-    oxygenL: freeLitres(o2Q, waterL),
-    airL: freeLitres(airQ, waterL),
+    heliumL: freeLitres(Math.max(0, heQ), waterL),
+    oxygenL: freeLitres(Math.max(0, o2Q), waterL),
+    airL: freeLitres(Math.max(0, airQ), waterL),
     finalBar: targetBar,
   };
 }
@@ -160,7 +184,11 @@ export function continuousBlend({ start, startBar = 0, target, targetBar, waterL
   if (err) return { invalid: true, error: err };
   const qt = amountAt(target, targetBar);
   const want = parts(target, qt);
-  const s0 = startBar > 0 ? parts(start, amountAt(start, startBar)) : { o2: 0, he: 0, n2: 0 };
+  // An "empty" cylinder (0 gauge) still holds 1 atm of air.
+  const startMix = startBar > 0 ? start : AIR;
+  const s0 = parts(startMix, amountAt(startMix, Math.max(0, startBar)));
+  // Bleeding can only go down to 0 gauge, which keeps 1 atm of the old gas.
+  const floorK = amountAt(startMix, 0) / total(s0);
   const r = AIR.o2 / AIR.n2;
   const k = maxKeep([
     [want.he, s0.he],
@@ -168,7 +196,8 @@ export function continuousBlend({ start, startBar = 0, target, targetBar, waterL
     [want.o2 - r * want.n2, s0.o2 - r * s0.n2],
   ]);
   if (k < 0) return { invalid: true, error: "This mix cannot be made with helium, oxygen and air." };
-  const keep = scale(s0, k);
+  const keepK = Math.max(k, floorK);
+  const keep = scale(s0, keepK);
   const fill = { o2: want.o2 - keep.o2, he: want.he - keep.he, n2: want.n2 - keep.n2 };
   const fillQ = total(fill);
   if (fillQ <= EPS) return { invalid: true, error: "The cylinder already holds the target mix and pressure." };
@@ -183,12 +212,12 @@ export function continuousBlend({ start, startBar = 0, target, targetBar, waterL
     invalid: false,
     method: "continuous",
     startBar,
-    bleedTo: k < 1 - 1e-6 && startBar > 0 ? pressureFor(start, total(keep)) : null,
+    bleedTo: k < 1 - 1e-6 && startBar > 0 ? Math.max(0, pressureFor(startMix, total(keep))) : null,
     intakeO2: intake.o2,
     intakeHe: intake.he,
-    heliumL: freeLitres(heQ, waterL),
-    oxygenL: freeLitres(o2Q, waterL),
-    airL: freeLitres(airQ, waterL),
+    heliumL: freeLitres(Math.max(0, heQ), waterL),
+    oxygenL: freeLitres(Math.max(0, o2Q), waterL),
+    airL: freeLitres(Math.max(0, airQ), waterL),
     finalBar: targetBar,
     warnings,
   };
@@ -225,12 +254,12 @@ export function bankStep({ gas, bankBar, bankWaterL, insideStart, addAmount, cyl
     decantAmount = lo;
   }
   const bankAfterQ = bankQ - addAmount * ratio;
-  const enoughGas = bankAfterQ >= 0;
+  const enoughGas = bankAfterQ >= amountAt(gas, 0); // a bank can't go below 0 gauge
   return {
     boostNeeded: !reachableByDecant,
     decantToBar: cylPressure(decantAmount),
     boostToBar: cylPressure(addAmount),
-    bankAfterBar: enoughGas ? pressureFor(gas, bankAfterQ) : 0,
+    bankAfterBar: enoughGas ? Math.max(0, pressureFor(gas, bankAfterQ)) : 0,
     enoughGas,
   };
 }
@@ -242,7 +271,8 @@ export function bankStep({ gas, bankBar, bankWaterL, insideStart, addAmount, cyl
 export function bankPlan(blend, banks, { start, startBar, waterL }) {
   if (!blend || blend.invalid || blend.method !== "partial") return [];
   const keptBar = blend.bleedTo ?? startBar;
-  let inside = keptBar > 0 ? parts(start, amountAt(start, keptBar)) : { o2: 0, he: 0, n2: 0 };
+  const startMix = startBar > 0 ? start : AIR;
+  let inside = parts(startMix, amountAt(startMix, Math.max(0, Number(keptBar) || 0)));
   const out = [];
   for (const step of blend.steps) {
     const gasMix = step.gas === "He" ? HE : step.gas === "O₂" ? O2 : AIR;

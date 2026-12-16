@@ -20,8 +20,8 @@ describe("compressibility", () => {
 });
 
 describe("nominal cylinder sizes", () => {
-  it("AL80 full of air holds 80 cu ft", () => {
-    const q = amountAt(AIR, psiToBar(3000));
+  it("AL80 filled from empty to 3000 psi with air takes 80 cu ft", () => {
+    const q = amountAt(AIR, psiToBar(3000)) - amountAt(AIR, 0);
     expect(lToCf(freeLitres(q, al80))).toBeCloseTo(80, 6);
   });
   it("AL80 water volume is about 11 L", () => {
@@ -39,10 +39,9 @@ describe("partial pressure blend from empty", () => {
   it("ends exactly at the fill pressure", () => {
     expect(barToPsi(r.steps[2].toBar)).toBeCloseTo(3000, 3);
   });
-  it("helium step is within a few percent of the ideal 1050 psi", () => {
+  it("helium step matches the CoolProp reference (986.7 psi) within 10 psi", () => {
     const he = barToPsi(r.steps[0].toBar);
-    expect(he).toBeGreaterThan(1000);
-    expect(he).toBeLessThan(1100);
+    expect(Math.abs(he - 986.7)).toBeLessThan(10);
   });
   it("ideal-gas cross-check of oxygen added", () => {
     // ideal: O2 add = (0.21*3000 - 0.209*(3000-1050))/0.791 = 281 psi
@@ -51,7 +50,8 @@ describe("partial pressure blend from empty", () => {
   });
   it("gas amounts add up to the cylinder contents", () => {
     const totalL = r.heliumL + r.oxygenL + r.airL;
-    expect(totalL).toBeCloseTo(freeLitres(amountAt(mix(21, 35), psiToBar(3000)), al80), 6);
+    // everything added = final contents minus the 1 atm of air already in the "empty" cylinder
+    expect(totalL).toBeCloseTo(freeLitres(amountAt(mix(21, 35), psiToBar(3000)) - amountAt(AIR, 0), al80), 6);
   });
 });
 
@@ -88,7 +88,7 @@ describe("impossible mixes", () => {
 describe("continuous blending", () => {
   it("intake equals target from empty", () => {
     const r = continuousBlend({ target: mix(32, 0), targetBar: 200, waterL: 11 });
-    expect(r.intakeO2).toBeCloseTo(0.32, 6);
+    expect(r.intakeO2).toBeCloseTo(0.32, 2); // the 1 atm of air already inside shifts it a hair
     expect(r.warnings.length).toBe(0);
   });
   it("warns above 40% intake oxygen", () => {
@@ -123,4 +123,26 @@ describe("MOD", () => {
     expect(isHypoxic(15)).toBe(true);
     expect(isHypoxic(21)).toBe(false);
   });
+});
+
+// Gauge targets at 68 °F from the CoolProp reference equations of state
+// (filling from 0 psi, which still holds 1 atm of air, to 3000 psi).
+// MultiDeco gave 387.3 psi O2 for EAN32; the reference says 406.6.
+describe("matches the reference gas model", () => {
+  const ref = [
+    { o2: 32, he: 0, hePsi: 0, o2Psi: 406.6 },
+    { o2: 50, he: 0, hePsi: 0, o2Psi: 1061.3 },
+    { o2: 21, he: 35, hePsi: 986.7, o2Psi: 1272.1 },
+    { o2: 18, he: 45, hePsi: 1267.1, o2Psi: 1524.7 },
+    { o2: 15, he: 55, hePsi: 1553.6, o2Psi: 1782.9 },
+    { o2: 10, he: 70, hePsi: 2000.7, o2Psi: 2163.5 },
+  ];
+  for (const t of ref) {
+    it(`${t.o2}/${t.he} to 3000 psi is within 10 psi at each step`, () => {
+      const b = partialPressureBlend({ target: mix(t.o2, t.he), targetBar: psiToBar(3000), waterL: 11 });
+      if (t.he > 0) expect(Math.abs(barToPsi(b.steps[0].toBar) - t.hePsi)).toBeLessThan(10);
+      expect(Math.abs(barToPsi(b.steps[1].toBar) - t.o2Psi)).toBeLessThan(10);
+      expect(barToPsi(b.steps[2].toBar)).toBeCloseTo(3000, 3);
+    });
+  }
 });
