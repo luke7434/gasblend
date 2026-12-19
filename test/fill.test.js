@@ -55,7 +55,7 @@ describe("review fixes", () => {
   it("blank or half-typed sticker settings fall back to safe values", () => {
     const c = normalizeLabel({ widthMm: "", heightMm: "0", ppo2: "abc", density: "9" });
     expect(c.widthMm).toBe(50);
-    expect(c.heightMm).toBe(30);
+    expect(c.heightMm).toBe(80);
     expect(c.ppo2).toBe(1.6);
     expect(c.density).toBe(3);
   });
@@ -71,5 +71,13 @@ describe("review fixes", () => {
     expect(f.error).toBeNull();
     expect(f.blend.bleedTo).not.toBeNull();
     expect(f.blend.steps.every((s) => s.amount >= -1e-9)).toBe(true);
+  });
+});
+
+describe("sticker name", () => {
+  it("carries the printer's name, trimmed and capped at 30 characters", () => {
+    expect(labelContent({ o2: 21, he: 35, printedBy: "  Luke Orner " }, {}).printedBy).toBe("Luke Orner");
+    expect(labelContent({ o2: 21, he: 35, printedBy: "x".repeat(40) }, {}).printedBy).toHaveLength(30);
+    expect(labelContent({ o2: 21, he: 35 }, {}).printedBy).toBe("");
   });
 });

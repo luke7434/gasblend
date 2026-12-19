@@ -51,6 +51,20 @@ export const onAuthChange = (cb) =>
 export const signIn = async (email, password) => check(await supabase.auth.signInWithPassword({ email, password }));
 export const signOut = async () => supabase && supabase.auth.signOut();
 
+// The name printed at the bottom of tank stickers belongs to whoever is signed
+// in, so each person sets their own in Settings. Blank until they do.
+export async function getStickerName() {
+  if (!supabase) return local.get("stickerName", "");
+  const user = (await supabase.auth.getSession()).data.session?.user;
+  return user?.user_metadata?.sticker_name || "";
+}
+export async function saveStickerName(name) {
+  const clean = String(name || "").trim().slice(0, 30);
+  if (!supabase) { local.set("stickerName", clean); return clean; }
+  check(await supabase.auth.updateUser({ data: { sticker_name: clean } }));
+  return clean;
+}
+
 // Settings ----------------------------------------------------------------------
 export async function loadSettings() {
   if (!supabase) return merge(local.get("settings", {}));

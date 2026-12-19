@@ -11,7 +11,7 @@ export const BLACK = "#000000";
 
 export const DEFAULT_LABEL = {
   widthMm: 50,
-  heightMm: 30,
+  heightMm: 80,
   dpi: 300, // Niimbot B1 Pro. Updated from the printer when it connects.
   ppo2: 1.6,
   water: "salt", // salt or fresh, for MOD
@@ -66,7 +66,7 @@ export function formatDate(date, fmt = "MM/DD/YY") {
 
 const trim = (n) => String(Math.round(Number(n) * 10) / 10);
 
-export function labelContent({ o2, he, date }, rawCfg, units = "imperial") {
+export function labelContent({ o2, he, date, printedBy }, rawCfg, units = "imperial") {
   const cfg = normalizeLabel(rawCfg);
   const depth = mod(Number(o2) / 100, cfg.ppo2, { units, water: cfg.water });
   const hypoxic = isHypoxic(o2, cfg.hypoxicThresholdPct);
@@ -76,6 +76,7 @@ export function labelContent({ o2, he, date }, rawCfg, units = "imperial") {
     mod: `${depth} ${units === "metric" ? "m" : "ft"}`,
     modCaption: `MOD ${cfg.ppo2}`,
     date: formatDate(date || new Date(), cfg.dateFormat),
+    printedBy: String(printedBy || "").trim().slice(0, 30),
     hypoxic,
     mixColor: red ? RED : BLACK,
     otherColor: red && cfg.redApplies === "all" ? RED : BLACK,
@@ -169,20 +170,27 @@ function drawLayout(ctx, W, H, c, pxPerMm) {
   ctx.fillRect(margin + leftW, margin, line, innerH);
   ctx.fillRect(W - margin - rightW - line, margin, line, innerH);
 
-  // Centre: mix
+  // Centre: "O2 / He" on top, the mix, then the name of whoever printed it
   const cx0 = margin + leftW + line, cx1 = W - margin - rightW - line;
   const cw = cx1 - cx0;
+  const mid = cx0 + cw / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const mixSize = fit(ctx, c.mix, cw * 0.9, innerH * 0.62, 900);
-  ctx.font = `900 ${mixSize}px Arial, Helvetica, sans-serif`;
-  ctx.fillStyle = c.mixColor;
-  ctx.fillText(c.mix, cx0 + cw / 2, margin + innerH * 0.42);
   const caption = c.hypoxic ? "O₂/He · HYPOXIC" : "O₂ / He";
-  const capSize = fit(ctx, caption, cw * 0.9, innerH * 0.16, 700);
+  const capSize = fit(ctx, caption, cw * 0.9, innerH * 0.15, 700);
   ctx.font = `700 ${capSize}px Arial, Helvetica, sans-serif`;
   ctx.fillStyle = c.hypoxic ? c.mixColor : c.otherColor;
-  ctx.fillText(caption, cx0 + cw / 2, margin + innerH * 0.84);
+  ctx.fillText(caption, mid, margin + innerH * 0.12);
+  const mixSize = fit(ctx, c.mix, cw * 0.9, innerH * 0.55, 900);
+  ctx.font = `900 ${mixSize}px Arial, Helvetica, sans-serif`;
+  ctx.fillStyle = c.mixColor;
+  ctx.fillText(c.mix, mid, margin + innerH * (c.printedBy ? 0.5 : 0.56));
+  if (c.printedBy) {
+    const nameSize = fit(ctx, c.printedBy, cw * 0.9, innerH * 0.15, 700);
+    ctx.font = `700 ${nameSize}px Arial, Helvetica, sans-serif`;
+    ctx.fillStyle = c.otherColor;
+    ctx.fillText(c.printedBy, mid, margin + innerH * 0.88);
+  }
 }
 
 // Thermal printers have no grey: force every pixel to white, black or pure red

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { saveSettings, addCylinderType } from "../lib/db.js";
+import { useEffect, useState } from "react";
+import { saveSettings, addCylinderType, getStickerName, saveStickerName } from "../lib/db.js";
 import { pricePerCfToDisplay, priceDisplayToPerCf, UNITS } from "../lib/units.js";
 import { fromImperial, fromMetric } from "../lib/cylinders.js";
 import StickerPrinter from "./StickerPrinter.jsx";
@@ -13,6 +13,8 @@ export default function Settings({ settings, onChange, onCylinderAdded }) {
   const [msg, setMsg] = useState(null);
   const [cyl, setCyl] = useState({ label: "", size: "", rated: "" });
   const u = UNITS[draft.units];
+  const [stickerName, setStickerName] = useState("");
+  useEffect(() => { getStickerName().then(setStickerName).catch(() => {}); }, []);
 
   const setTop = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
   // Boxes keep exactly what was typed (so "1." or a blank box can be edited
@@ -51,7 +53,7 @@ export default function Settings({ settings, onChange, onCylinderAdded }) {
       banks: { heWaterL: Number(draft.banks?.heWaterL) > 0 ? Number(draft.banks.heWaterL) : 49, o2WaterL: Number(draft.banks?.o2WaterL) > 0 ? Number(draft.banks.o2WaterL) : 49 },
       label: normalizeLabel(draft.label),
     };
-    try { await saveSettings(clean); onChange(clean); setMsg({ tone: "teal", text: "Settings saved." }); }
+    try { await saveSettings(clean); setStickerName(await saveStickerName(stickerName)); onChange(clean); setMsg({ tone: "teal", text: "Settings saved." }); }
     catch (e) { setMsg({ tone: "red", text: `Not saved: ${e.message}` }); }
   };
 
@@ -93,6 +95,7 @@ export default function Settings({ settings, onChange, onCylinderAdded }) {
       <section className="card grid gap-5 lg:grid-cols-2">
         <div className="grid content-start gap-4">
           <h2 className="text-lg font-bold">Tank sticker</h2>
+          <Field label="Your name on stickers" value={stickerName} maxLength={30} onChange={(e) => setStickerName(e.target.value)} hint="Printed at the bottom of every sticker you print. Each login has its own." />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Label width" unit="mm" type="number" min="15" max="50" value={L.widthMm} onChange={setLabel("widthMm")} hint="B1 Pro prints up to about 48 mm across." />
             <Field label="Label height" unit="mm" type="number" min="10" max="200" value={L.heightMm} onChange={setLabel("heightMm")} />
@@ -109,7 +112,7 @@ export default function Settings({ settings, onChange, onCylinderAdded }) {
         </div>
         <div className="grid content-start gap-3">
           <p className="text-sm font-semibold text-slate-600">Preview with a sample 15/55 trimix</p>
-          <StickerPrinter o2="15" he="55" date={new Date().toLocaleDateString("en-CA")} settings={draft} />
+          <StickerPrinter o2="15" he="55" date={new Date().toLocaleDateString("en-CA")} settings={draft} printedBy={stickerName} />
         </div>
       </section>
 
