@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { drawLabel, labelReady, normalizeLabel } from "../lib/label.js";
-import { bluetoothAvailable, connectPrinter, printCanvas, printerInfo } from "../lib/niimbot.js";
+import { bluetoothAvailable, noBluetoothMessage, connectPrinter, printCanvas, printerInfo } from "../lib/niimbot.js";
 import { Notice } from "./ui.jsx";
 import { getStickerName } from "../lib/db.js";
 
@@ -66,7 +66,7 @@ export default function StickerPrinter({ o2, he, date, settings, printedBy }) {
         {!printer && <button className="btn-ghost" type="button" onClick={connect} disabled={busy || !bluetoothAvailable()}>Connect printer</button>}
         <button className="btn-primary flex-1" type="button" onClick={print} disabled={busy || !!notReady}>Print sticker</button>
       </div>
-      {!bluetoothAvailable() && <p className="text-xs text-slate-500">Bluetooth printing needs Chrome or Edge on Windows or Android.</p>}
+      {!bluetoothAvailable() && <p className="text-xs text-slate-500">{noBluetoothMessage()}</p>}
       {status && <p className="text-xs font-medium text-slate-600">{status}</p>}
     </div>
   );

@@ -139,3 +139,10 @@ Chrome, sign in, then tap the ⋮ menu and choose **Install app** (or **Add to h
 It then opens full screen from its own GasBlend icon, and Bluetooth sticker printing to the
 Niimbot works the same as in Chrome. Data is never cached on the phone: every fill is read
 from and saved to Supabase live.
+
+## iPhone and iPad
+
+Safari and Chrome on iOS have no Web Bluetooth, so sticker printing won't work there. Install
+the free **Bluefy** browser from the App Store and open https://fill.ascentscuba.com in it.
+On iOS GasBlend opens the printer picker with name filters only (Bluefy shows no printers
+when name and service filters are mixed) and asks for the Niimbot service as optional.
