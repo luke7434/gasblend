@@ -131,3 +131,11 @@ PC and use it at localhost.
   (MIT) by MultiMote. It is not affiliated with NIIMBOT.
 - Compressibility coefficients were fitted to [CoolProp](http://www.coolprop.org/) (MIT).
 - Excel export uses [write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) (MIT).
+
+## Install on an Android phone
+
+GasBlend is an installable web app. On the phone, open https://fill.ascentscuba.com in
+Chrome, sign in, then tap the ⋮ menu and choose **Install app** (or **Add to home screen**).
+It then opens full screen from its own GasBlend icon, and Bluetooth sticker printing to the
+Niimbot works the same as in Chrome. Data is never cached on the phone: every fill is read
+from and saved to Supabase live.
