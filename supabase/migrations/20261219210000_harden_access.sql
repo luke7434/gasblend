@@ -76,3 +76,9 @@ revoke all on public.gasblend_staff from anon;
 alter table public.fills drop constraint if exists fills_amounts_not_negative;
 alter table public.fills add constraint fills_amounts_not_negative
   check (helium_cf >= 0 and oxygen_cf >= 0 and air_cf >= 0 and total >= 0);
+
+-- Everyone who could sign in to GasBlend when this was applied stays on the
+-- staff list, so nobody already using it is locked out.
+insert into public.gasblend_staff (user_id, note)
+select id, 'login existing when staff list was created' from auth.users
+on conflict do nothing;
