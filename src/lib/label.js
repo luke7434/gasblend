@@ -128,6 +128,26 @@ export function drawLabel(canvas, data, rawCfg = DEFAULT_LABEL, units = "imperia
   ctx.fillRect(0, 0, W, H);
 
   const c = labelContent(data, cfg, units);
+  // On a long label (for example 50 x 80) the design is turned to run along
+  // the length, so the text can be much bigger instead of floating in white space.
+  if (H > W * 1.3) {
+    ctx.save();
+    ctx.translate(W, 0);
+    ctx.rotate(Math.PI / 2);
+    drawLayout(ctx, H, W, c, pxPerMm);
+    ctx.restore();
+  } else {
+    drawLayout(ctx, W, H, c, pxPerMm);
+  }
+
+  snapColors(ctx, W, H, c.usesRed);
+  // Red only prints as red on two-colour labels. On normal labels the printer
+  // is sent single colour, which prints red parts in black, so nothing is lost.
+  return { ...c, printRed: c.usesRed && cfg.twoColorLabels };
+}
+
+// Draws the sticker design in a W x H box with its origin at the top left.
+function drawLayout(ctx, W, H, c, pxPerMm) {
   const margin = Math.round(1.2 * pxPerMm);
   const leftW = Math.round(W * 0.2);
   const rightW = Math.round(W * 0.16);
@@ -163,11 +183,6 @@ export function drawLabel(canvas, data, rawCfg = DEFAULT_LABEL, units = "imperia
   ctx.font = `700 ${capSize}px Arial, Helvetica, sans-serif`;
   ctx.fillStyle = c.hypoxic ? c.mixColor : c.otherColor;
   ctx.fillText(caption, cx0 + cw / 2, margin + innerH * 0.84);
-
-  snapColors(ctx, W, H, c.usesRed);
-  // Red only prints as red on two-colour labels. On normal labels the printer
-  // is sent single colour, which prints red parts in black, so nothing is lost.
-  return { ...c, printRed: c.usesRed && cfg.twoColorLabels };
 }
 
 // Thermal printers have no grey: force every pixel to white, black or pure red
