@@ -30,6 +30,12 @@ export const EMPTY_FORM = {
 };
 
 const num = (v) => (v === "" || v == null ? NaN : Number(v));
+// Gas used in the price-only modes: a blank, negative or impossible entry counts
+// as none, so a typo can never turn into a negative charge or a "$NaN" total.
+const used = (v) => { const x = num(v); return Number.isFinite(x) && x > 0 ? x : 0; };
+// No scuba cylinder is filled anywhere near this (about 5,800 psi). Anything
+// above it is a typo, and the gas maths isn't valid that high.
+export const MAX_FILL_BAR = 400;
 
 /** Work out the blend, gas used and price for the fill desk form. */
 export function computeFill(form, settings, cylinders) {
@@ -41,8 +47,11 @@ export function computeFill(form, settings, cylinders) {
 
   if (form.mode === "partial" || form.mode === "continuous") {
     const targetBar = u.fromPressure(num(form.targetPressure));
+    const startEntered = num(form.startPressure);
     if (!(targetBar > 0) || form.targetO2 === "" || form.targetHe === "") {
       out.error = "Enter the target mix and fill pressure.";
+    } else if (!(targetBar <= MAX_FILL_BAR) || (startEntered > 0 && !(u.fromPressure(startEntered) <= MAX_FILL_BAR))) {
+      out.error = "That pressure looks wrong. Check the fill and starting pressures.";
     } else {
       const startBar = num(form.startPressure) > 0 ? u.fromPressure(num(form.startPressure)) : 0;
       const start = startBar > 0 ? mix(form.startO2, form.startHe) : AIR;
@@ -69,11 +78,11 @@ export function computeFill(form, settings, cylinders) {
   } else if (form.mode === "price_pressure") {
     // entered in psi or bar; convert to psi for the nominal ratio
     const toPsi = (v) => (settings.units === "metric" ? num(v) * 14.5038 : num(v));
-    out.heliumCf = cfFromPsiUsed(toPsi(form.heUsed) || 0, cyl, count);
-    out.oxygenCf = cfFromPsiUsed(toPsi(form.o2Used) || 0, cyl, count);
+    out.heliumCf = cfFromPsiUsed(toPsi(used(form.heUsed)), cyl, count);
+    out.oxygenCf = cfFromPsiUsed(toPsi(used(form.o2Used)), cyl, count);
   } else {
-    out.heliumCf = lToCf(u.fromGas(num(form.heUsed) || 0));
-    out.oxygenCf = lToCf(u.fromGas(num(form.o2Used) || 0));
+    out.heliumCf = lToCf(u.fromGas(used(form.heUsed)));
+    out.oxygenCf = lToCf(u.fromGas(used(form.o2Used)));
   }
 
   out.price = priceFill({

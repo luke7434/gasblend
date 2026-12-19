@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { isCloud, configMissing, getSession, onAuthChange, signIn, signOut, loadSettings, listCustomers, listCylinderTypes, DEFAULT_SETTINGS } from "./lib/db.js";
+import { isCloud, configMissing, getSession, onAuthChange, signIn, signOut, hasStaffAccess, loadSettings, listCustomers, listCylinderTypes, DEFAULT_SETTINGS } from "./lib/db.js";
 import { BUILT_IN_CYLINDERS, fromRow } from "./lib/cylinders.js";
 import FillDesk from "./components/FillDesk.jsx";
 import QuickSticker from "./components/QuickSticker.jsx";
@@ -22,9 +22,12 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
-    try { await signIn(email, password); } catch (err) { setError(err.message); }
+    if (busy) return;
+    setBusy(true); setError(null);
+    try { await signIn(email, password); } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
   return (
     <main className="grid min-h-screen place-items-center p-4">
@@ -33,7 +36,7 @@ function Login() {
         <Field label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <Notice tone="red">{error}</Notice>}
-        <button className="btn-primary" type="submit">Sign in</button>
+        <button className="btn-primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
     </main>
   );
@@ -50,20 +53,37 @@ export default function App() {
   const [loadError, setLoadError] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [loadTry, setLoadTry] = useState(0);
+  const [noAccess, setNoAccess] = useState(false);
 
   useEffect(() => {
-    getSession().then(setSession);
+    getSession().then(setSession).catch(() => setSession(null));
     const sub = onAuthChange(setSession);
     return () => sub.unsubscribe();
   }, []);
 
+  // Changes only when a different person signs in (not on hourly token refreshes).
+  const userKey = session ? session.user?.id ?? session.user?.email ?? "signed-in" : null;
   useEffect(() => {
     if (!session) return;
     setLoadError(null);
-    Promise.all([loadSettings(), listCustomers(), listCylinderTypes()])
-      .then(([s, c, cy]) => { setSettings(s); setCustomers(c); setCustomCylinders(cy); setLoaded(true); })
-      .catch((e) => setLoadError(e.message));
-  }, [session, loadTry]);
+    setNoAccess(false);
+    let current = true;
+    hasStaffAccess()
+      .then((ok) => {
+        if (!current) return null;
+        setNoAccess(!ok);
+        return ok ? Promise.all([loadSettings(), listCustomers(), listCylinderTypes()]) : null;
+      })
+      .then((r) => {
+        if (!current || !r) return;
+        const [s, c, cy] = r;
+        setSettings(s); setCustomers(c); setCustomCylinders(cy); setLoaded(true);
+      })
+      .catch((e) => { if (current) setLoadError(e.message); });
+    return () => { current = false; };
+    // Only reload when the person signing in changes, not on every token refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userKey, loadTry]);
 
   // Another device may have changed prices: refresh settings when this window
   // comes back into view, so a fill is never priced from stale numbers.
@@ -94,6 +114,16 @@ export default function App() {
   }
   if (session === undefined) return null;
   if (!session) return <Login />;
+  if (noAccess) {
+    return (
+      <main className="grid min-h-screen place-items-center p-4">
+        <div className="card grid max-w-md gap-4">
+          <Notice tone="red">This login ({session.user?.email}) isn't on the GasBlend staff list. Ask the shop owner to add it.</Notice>
+          <button type="button" className="btn-ghost" onClick={signOut}>Sign out</button>
+        </div>
+      </main>
+    );
+  }
 
   const customerSaved = (c) => setCustomers((all) => [...all.filter((x) => x.id !== c.id), c].sort((a, b) => a.name.localeCompare(b.name)));
   const printReceipt = (fill) => setReceiptFill({ ...fill, _t: Date.now() });

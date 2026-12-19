@@ -28,7 +28,13 @@ export default function Customers({ customers, onCustomerSaved, onPrintReceipt }
 
   useEffect(() => {
     if (!selected || selected === "new") { setFills([]); return; }
-    listFills({ customerId: selected.id }).then(setFills).catch((e) => setMsg({ tone: "red", text: e.message }));
+    // Clicking quickly between customers: only show the history of the one picked last.
+    let current = true;
+    setFills([]);
+    listFills({ customerId: selected.id })
+      .then((r) => { if (current) setFills(r); })
+      .catch((e) => { if (current) setMsg({ tone: "red", text: e.message }); });
+    return () => { current = false; };
   }, [selected]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));

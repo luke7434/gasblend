@@ -38,10 +38,15 @@ export default function History({ settings, refreshKey, onPrintReceipt }) {
   const filters = { search, from, to };
 
   useEffect(() => {
+    // Ignore answers that arrive after the search has changed again, so a slow
+    // reply can't replace newer results.
+    let current = true;
     const t = setTimeout(() => {
-      listFills(filters).then((r) => { setRows(r); setError(null); }).catch((e) => setError(e.message));
+      listFills(filters)
+        .then((r) => { if (current) { setRows(r); setError(null); } })
+        .catch((e) => { if (current) setError(e.message); });
     }, 250);
-    return () => clearTimeout(t);
+    return () => { current = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, from, to, refreshKey]);
 

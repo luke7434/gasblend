@@ -182,6 +182,7 @@ export const CONTINUOUS_O2_LIMIT = 0.4;
 export function continuousBlend({ start, startBar = 0, target, targetBar, waterL }) {
   const err = validateMix(target) || (targetBar > 0 ? null : "Enter a fill pressure.");
   if (err) return { invalid: true, error: err };
+  if (startBar > 0 && validateMix(start)) return { invalid: true, error: "Check the starting mix." };
   const qt = amountAt(target, targetBar);
   const want = parts(target, qt);
   // An "empty" cylinder (0 gauge) still holds 1 atm of air.

@@ -81,3 +81,28 @@ describe("sticker name", () => {
     expect(labelContent({ o2: 21, he: 35 }, {}).printedBy).toBe("");
   });
 });
+
+describe("bad input can't break a fill", () => {
+  it("negative or impossible 'gas used' counts as none, never a credit", () => {
+    for (const mode of ["price_volume", "price_pressure"]) {
+      const f = computeFill({ ...EMPTY_FORM, mode, heUsed: "-5", o2Used: "1e999" }, settings, BUILT_IN_CYLINDERS);
+      expect(f.heliumCf).toBe(0);
+      expect(f.oxygenCf).toBe(0);
+      expect(Number.isFinite(f.price.total)).toBe(true);
+      expect(f.price.total).toBeGreaterThanOrEqual(0);
+    }
+  });
+  it("an absurd fill or starting pressure is an error, not a gauge target", () => {
+    expect(computeFill({ ...EMPTY_FORM, targetO2: "21", targetHe: "35", targetPressure: "45000" }, settings, BUILT_IN_CYLINDERS).error).toMatch(/pressure looks wrong/);
+    expect(computeFill({ ...EMPTY_FORM, mode: "continuous", startPressure: "1e999", targetO2: "32", targetHe: "0", targetPressure: "3000" }, settings, BUILT_IN_CYLINDERS).error).toMatch(/pressure looks wrong/);
+  });
+  it("continuous blend checks the starting mix like partial pressure does", () => {
+    const f = computeFill({ ...EMPTY_FORM, mode: "continuous", startPressure: "500", startO2: "60", startHe: "50", targetO2: "32", targetHe: "0", targetPressure: "3000" }, settings, BUILT_IN_CYLINDERS);
+    expect(f.error).toBe("Check the starting mix.");
+  });
+  it("normal fills are unchanged by the new checks", () => {
+    const f = computeFill({ ...EMPTY_FORM, targetO2: "21", targetHe: "35", targetPressure: "3000" }, settings, BUILT_IN_CYLINDERS);
+    expect(f.error).toBeNull();
+    expect(f.price.total).toBeGreaterThan(0);
+  });
+});

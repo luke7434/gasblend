@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { computeFill, EMPTY_FORM, MODES } from "../lib/fill.js";
 import { UNITS, fmt, pricePerCfToDisplay } from "../lib/units.js";
 import { money } from "../lib/pricing.js";
 import { labelReady } from "../lib/label.js";
-import { insertFill, saveCustomer } from "../lib/db.js";
+import { insertFill, saveCustomer, newId } from "../lib/db.js";
 import StickerPrinter from "./StickerPrinter.jsx";
 import { Field, Select, Check, Segmented, Notice } from "./ui.jsx";
 
@@ -15,7 +15,23 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
   const [cust, setCust] = useState({ name: "", phone: "" });
   const [analysis, setAnalysis] = useState({ o2: "", he: "", by: "" });
   const [fillDate, setFillDate] = useState(today());
+  const [dateTouched, setDateTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  // A double tap can fire Save twice before the button disables; this stops the second one.
+  const savingNow = useRef(false);
+  // One id per fill being entered. Re-sent if Save is pressed again after an
+  // error, so a save that got through on bad Wi-Fi is never stored twice.
+  const fillId = useRef(newId());
+
+  // If the app is left open overnight, move the fill date to today (unless
+  // someone picked a date on purpose).
+  useEffect(() => {
+    if (dateTouched) return;
+    const roll = () => setFillDate((d) => (d === today() ? d : today()));
+    const t = setInterval(roll, 60000);
+    document.addEventListener("visibilitychange", roll);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", roll); };
+  }, [dateTouched]);
   const [message, setMessage] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }));
 
@@ -35,6 +51,8 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
     : blendMode && result.error ? result.error
     : analysisError ? analysisError
     : !analysis.by.trim() ? "Enter who analyzed the fill."
+    : !fillDate ? "Enter the fill date."
+    : !Number.isFinite(result.price.total) ? "The price can't be worked out. Check the numbers entered."
     : null;
 
   const buildRow = () => ({
@@ -68,22 +86,25 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
   });
 
   const save = async (printReceipt) => {
-    if (saveBlock) return;
+    if (saveBlock || savingNow.current) return;
+    savingNow.current = true;
     setSaving(true); setMessage(null);
     try {
       const customer = await saveCustomer({ name: cust.name, phone: cust.phone || null });
       onCustomerSaved(customer);
-      const saved = await insertFill({ ...buildRow(), customer_id: customer.id ?? null });
+      const saved = await insertFill({ ...buildRow(), id: fillId.current, customer_id: customer.id ?? null });
+      fillId.current = newId();
       onSaved(saved);
       setMessage({ tone: "teal", text: `Saved as ${saved.tracking_number}.` });
       if (printReceipt) onPrintReceipt(saved);
       setForm((f) => ({ ...EMPTY_FORM, mode: f.mode, cylinderIndex: f.cylinderIndex, doubles: f.doubles }));
       setAnalysis((a) => ({ o2: "", he: "", by: a.by }));
       setFillDate(today());
+      setDateTouched(false);
       setCust({ name: "", phone: "" });
     } catch (e) {
       setMessage({ tone: "red", text: `Not saved: ${e.message}` });
-    } finally { setSaving(false); }
+    } finally { savingNow.current = false; setSaving(false); }
   };
 
   return (
@@ -94,7 +115,7 @@ export default function FillDesk({ settings, cylinders, customers, onCustomerSav
           <datalist id="customer-list">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
         </label>
         <Field label="Phone" type="tel" value={cust.phone} onChange={(e) => setCust((c) => ({ ...c, phone: e.target.value }))} />
-        <Field label="Fill date" type="date" value={fillDate} onChange={(e) => setFillDate(e.target.value)} />
+        <Field label="Fill date" type="date" value={fillDate} onChange={(e) => { setFillDate(e.target.value); setDateTouched(true); }} />
         <Field className="md:col-span-4" label="Tank description" value={form.description} onChange={set("description")} placeholder="e.g. Blue LP85 doubles, serial ending 4417" />
       </section>
 
