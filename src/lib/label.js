@@ -66,13 +66,25 @@ export function formatDate(date, fmt = "MM/DD/YY") {
 
 const trim = (n) => String(Math.round(Number(n) * 10) / 10);
 
+// Mix as shown on stickers and lists: "32%" for nitrox (no helium), "21/35" for trimix.
+export function mixText(o2, he) {
+  return Number(he) > 0 ? `${trim(o2)}/${trim(he)}` : `${trim(o2)}%`;
+}
+
+// Line above the mix: what kind of gas it is.
+export function mixCaption(o2, he, hypoxic) {
+  const base = Number(he) > 0 ? "O₂/He" : Number(o2) === 21 ? "Air" : "Nitrox";
+  return hypoxic ? `${base} · HYPOXIC` : Number(he) > 0 ? "O₂ / He" : base;
+}
+
 export function labelContent({ o2, he, date, printedBy }, rawCfg, units = "imperial") {
   const cfg = normalizeLabel(rawCfg);
   const depth = mod(Number(o2) / 100, cfg.ppo2, { units, water: cfg.water });
   const hypoxic = isHypoxic(o2, cfg.hypoxicThresholdPct);
   const red = cfg.colorMode === "red" || (cfg.colorMode === "hypoxicRed" && hypoxic);
   return {
-    mix: `${trim(o2)}/${trim(he)}`,
+    mix: mixText(o2, he),
+    caption: mixCaption(o2, he, hypoxic),
     mod: `${depth} ${units === "metric" ? "m" : "ft"}`,
     modCaption: `MOD ${cfg.ppo2}`,
     date: formatDate(date || new Date(), cfg.dateFormat),
@@ -170,13 +182,13 @@ function drawLayout(ctx, W, H, c, pxPerMm) {
   ctx.fillRect(margin + leftW, margin, line, innerH);
   ctx.fillRect(W - margin - rightW - line, margin, line, innerH);
 
-  // Centre: "O2 / He" on top, the mix, then the name of whoever printed it
+  // Centre: gas type ("O₂ / He", "Nitrox" or "Air") on top, the mix, then the name of whoever printed it
   const cx0 = margin + leftW + line, cx1 = W - margin - rightW - line;
   const cw = cx1 - cx0;
   const mid = cx0 + cw / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const caption = c.hypoxic ? "O₂/He · HYPOXIC" : "O₂ / He";
+  const caption = c.caption;
   const capSize = fit(ctx, caption, cw * 0.9, innerH * 0.15, 700);
   ctx.font = `700 ${capSize}px Arial, Helvetica, sans-serif`;
   ctx.fillStyle = c.hypoxic ? c.mixColor : c.otherColor;

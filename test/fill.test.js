@@ -106,3 +106,16 @@ describe("bad input can't break a fill", () => {
     expect(f.price.total).toBeGreaterThan(0);
   });
 });
+
+describe("nitrox vs trimix mix text", () => {
+  it("drops the helium for nitrox and keeps it for trimix", async () => {
+    const { mixText } = await import("../src/lib/label.js");
+    expect(mixText(32, 0)).toBe("32%");
+    expect(mixText("32", "")).toBe("32%");
+    expect(mixText(21, 35)).toBe("21/35");
+    expect(labelContent({ o2: 32, he: 0 }, {}).caption).toBe("Nitrox");
+    expect(labelContent({ o2: 21, he: 0 }, {}).caption).toBe("Air");
+    expect(labelContent({ o2: 21, he: 35 }, {}).caption).toBe("O₂ / He");
+    expect(labelContent({ o2: 15, he: 55 }, {}).caption).toBe("O₂/He · HYPOXIC");
+  });
+});

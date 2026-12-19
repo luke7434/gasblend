@@ -4,6 +4,7 @@ import { listFills, listAllFills } from "../lib/db.js";
 import { downloadFillsXlsx } from "../lib/excel.js";
 import { money } from "../lib/pricing.js";
 import StickerPrinter from "./StickerPrinter.jsx";
+import { mixText } from "../lib/label.js";
 
 function exportPdf(rows, title) {
   const doc = new jsPDF();
@@ -14,7 +15,7 @@ function exportPdf(rows, title) {
   doc.setFont(undefined, "bold"); cols.forEach(([t, x]) => doc.text(t, x, y)); doc.setFont(undefined, "normal");
   y += 6;
   for (const r of rows) {
-    const cells = [r.tracking_number, r.fill_date, (r.customer_name || "").slice(0, 24), r.analyzed_o2 != null ? `${r.analyzed_o2}/${r.analyzed_he}` : "—",
+    const cells = [r.tracking_number, r.fill_date, (r.customer_name || "").slice(0, 24), r.analyzed_o2 != null ? mixText(r.analyzed_o2, r.analyzed_he) : "—",
       Number(r.helium_cf || 0).toFixed(1), Number(r.oxygen_cf || 0).toFixed(1), (r.analyzed_by || "").slice(0, 14), money(r.total)];
     cells.forEach((c, i) => doc.text(String(c), cols[i][1], y));
     y += 5.5;
@@ -87,7 +88,7 @@ export default function History({ settings, refreshKey, onPrintReceipt }) {
               className={`flex items-center justify-between rounded-xl p-3 text-left text-sm ${selected?.id === r.id ? "bg-teal-50 ring-2 ring-teal-600" : "bg-slate-50 hover:bg-slate-100"}`}>
               <div>
                 <p className="font-bold">{r.customer_name}</p>
-                <p className="text-slate-500">{r.fill_date} · {r.analyzed_o2 != null ? `${r.analyzed_o2}/${r.analyzed_he}` : "not analyzed"} · {r.cylinder_label}{r.doubles ? " ×2" : ""}</p>
+                <p className="text-slate-500">{r.fill_date} · {r.analyzed_o2 != null ? mixText(r.analyzed_o2, r.analyzed_he) : "not analyzed"} · {r.cylinder_label}{r.doubles ? " ×2" : ""}</p>
               </div>
               <div className="text-right"><p className="font-semibold">{money(r.total)}</p><p className="font-mono text-xs text-slate-400">{r.tracking_number}</p></div>
             </button>
